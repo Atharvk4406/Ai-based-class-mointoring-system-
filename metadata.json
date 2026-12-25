@@ -1,0 +1,5 @@
+{
+  "name": "EduTrack AI — Classroom Attention Monitor",
+  "description": "See how attentive a class is during a lecture, with anonymous on-device camera analysis and session reports.",
+  "requestFramePermissions": ["camera"]
+}

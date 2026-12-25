@@ -1,0 +1,1 @@
+import{l as e}from"./index-BSMYLJ1P.js";function t(){return e()?n(new Date):null}function n(e){let t=String(e.getMonth()+1).padStart(2,`0`),n=String(e.getDate()).padStart(2,`0`);return`${e.getFullYear()}-${t}-${n}`}export{t as n,n as t};

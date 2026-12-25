@@ -1,0 +1,296 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserProfile(data, userId) {
+      let requiredKeys = ['uid', 'name', 'email', 'centre', 'role', 'createdAt', 'updatedAt'];
+      let allowedKeys = ['uid', 'name', 'email', 'centre', 'role', 'photoUrl', 'createdAt', 'updatedAt'];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(allowedKeys)
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidString(data.name, 1, 100)
+        && isValidString(data.email, 3, 160)
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && isValidString(data.centre, 1, 120)
+        && data.role == 'owner'
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBatch(data, userId, batchId) {
+      let keys = ['id', 'ownerId', 'name', 'subject', 'classLevel', 'schedule', 'teacher', 'capacity', 'createdAt', 'updatedAt'];
+      return data.keys().hasAll(keys)
+        && data.keys().hasOnly(keys)
+        && isValidId(data.id)
+        && data.id == batchId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidString(data.name, 1, 120)
+        && isValidString(data.subject, 1, 80)
+        && isValidString(data.classLevel, 1, 60)
+        && isValidString(data.schedule, 1, 120)
+        && isValidString(data.teacher, 1, 100)
+        && data.capacity is int
+        && data.capacity >= 1
+        && data.capacity <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConsentRecord(data, userId, batchId) {
+      let keys = ['batchId', 'ownerId', 'students', 'consents', 'noticeSent', 'updatedAt'];
+      return data.keys().hasAll(keys)
+        && data.keys().hasOnly(keys)
+        && isValidId(data.batchId)
+        && data.batchId == batchId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.students is int
+        && data.students >= 0
+        && data.students <= 500
+        && data.consents is int
+        && data.consents >= 0
+        && data.consents <= data.students
+        && data.noticeSent is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttentionSample(sample) {
+      return sample == null || ((sample is int || sample is float) && sample >= 0 && sample <= 100);
+    }
+
+    function isValidSessionReport(data, userId, sessionId) {
+      let keys = ['id', 'ownerId', 'batchId', 'date', 'startMinute', 'intervalSeconds', 'attention', 'source', 'createdAt'];
+      return data.keys().hasAll(keys)
+        && data.keys().hasOnly(keys)
+        && isValidId(data.id)
+        && data.id == sessionId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.batchId)
+        && isValidString(data.date, 10, 10)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.startMinute is int
+        && data.startMinute >= 0
+        && data.startMinute <= 1439
+        && data.intervalSeconds is int
+        && data.intervalSeconds >= 1
+        && data.intervalSeconds <= 600
+        && data.attention is list
+        && data.attention.size() >= 1
+        && data.attention.size() <= 2000
+        && isValidAttentionSample(data.attention[0])
+        && (data.source == 'live' || data.source == 'historical' || data.source == 'sample')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPrivacySettings(data, userId) {
+      let keys = ['ownerId', 'blurFaces', 'aggregateOnly', 'updatedAt'];
+      return data.keys().hasAll(keys)
+        && data.keys().hasOnly(keys)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.blurFaces is bool
+        && data.aggregateOnly is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEvent(data, userId, eventId) {
+      let keys = ['id', 'ownerId', 'at', 'action', 'detail', 'createdAt'];
+      return data.keys().hasAll(keys)
+        && data.keys().hasOnly(keys)
+        && isValidId(data.id)
+        && data.id == eventId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidString(data.at, 1, 40)
+        && isValidString(data.action, 1, 100)
+        && isValidString(data.detail, 1, 300)
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- /users/{userId} (Private PII Profile) ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'centre', 'photoUrl', 'email', 'updatedAt']);
+
+      allow delete: if false;
+
+      // ---------- /users/{userId}/batches/{batchId} ----------
+      match /batches/{batchId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(batchId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(batchId)
+          && isValidBatch(incoming(), userId, batchId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(batchId)
+          && isValidBatch(incoming(), userId, batchId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'subject', 'classLevel', 'schedule', 'teacher', 'capacity', 'updatedAt'])
+          && parentUserExists(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(batchId);
+      }
+
+      // ---------- /users/{userId}/consents/{batchId} ----------
+      match /consents/{batchId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(batchId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(batchId)
+          && isValidConsentRecord(incoming(), userId, batchId)
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId)
+          && exists(/databases/$(database)/documents/users/$(userId)/batches/$(batchId));
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(batchId)
+          && isValidConsentRecord(incoming(), userId, batchId)
+          && incoming().batchId == existing().batchId
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['students', 'consents', 'noticeSent', 'updatedAt'])
+          && parentUserExists(userId);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(batchId);
+      }
+
+      // ---------- /users/{userId}/sessions/{sessionId} ----------
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isValidSessionReport(incoming(), userId, sessionId)
+          && incoming().createdAt == request.time
+          && parentUserExists(userId)
+          && exists(/databases/$(database)/documents/users/$(userId)/batches/$(incoming().batchId));
+
+        allow update: if false;
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(sessionId);
+      }
+
+      // ---------- /users/{userId}/privacy/{settingId} ----------
+      match /privacy/{settingId} {
+        allow get: if isOwner(userId) && isValidId(userId) && settingId == 'settings';
+        allow list: if false;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && settingId == 'settings'
+          && isValidPrivacySettings(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && settingId == 'settings'
+          && isValidPrivacySettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['blurFaces', 'aggregateOnly', 'updatedAt'])
+          && parentUserExists(userId);
+
+        allow delete: if false;
+      }
+
+      // ---------- /users/{userId}/audit/{eventId} ----------
+      match /audit/{eventId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(eventId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(eventId)
+          && isValidAuditEvent(incoming(), userId, eventId)
+          && incoming().createdAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

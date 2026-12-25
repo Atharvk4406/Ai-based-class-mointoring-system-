@@ -1,0 +1,26 @@
+{
+  "name": "edutrack-ai-workspace",
+  "private": true,
+  "workspaces": [
+    "project-revival-main"
+  ],
+  "overrides": {
+    "rolldown": "1.2.1",
+    "shell-quote": ">=1.11.0",
+    "cross-spawn": "7.1.2"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace=tanstack_start_ts",
+    "build": "npm run build --workspace=tanstack_start_ts",
+    "preview": "npm run preview --workspace=tanstack_start_ts",
+    "lint": "npm run lint --workspace=tanstack_start_ts",
+    "test": "npm run test --workspace=tanstack_start_ts"
+  },
+  "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "firebase": "^13.5.1"
+  },
+  "devDependencies": {
+    "pptxgenjs": "^4.0.1"
+  }
+}

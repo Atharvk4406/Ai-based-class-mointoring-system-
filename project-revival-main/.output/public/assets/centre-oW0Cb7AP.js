@@ -1,0 +1,1 @@
+var e={name:`Saraswati Coaching Classes`,city:`Pune`,ownerName:`Meera Joshi`,ownerEmail:`meera@saraswaticlasses.example`};export{e as t};
